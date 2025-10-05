@@ -1,0 +1,246 @@
+<<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Radar Super Bloom • California NDVI</title>
+
+  <!-- ========================= CSS ========================= -->
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+  <style>
+    :root{
+      --bg:#0b1220; --panel:#101827; --muted:#94a3b8; --accent:#f59e0b; --ok:#10b981; --ndvi-low:#dc2626; --ndvi-mid:#f59e0b; --ndvi-high:#16a34a;
+    }
+    *{box-sizing:border-box}
+    body{
+      margin:0; font-family:system-ui,-apple-system,Segoe UI,Roboto,Ubuntu,"Helvetica Neue",Arial;
+      background:var(--bg); color:#e5e7eb; overflow:hidden;
+    }
+    #map{ height: 100vh; width: 100%; position: relative; }
+
+    /* Panel de controles tipo app meteorológica */
+    .controls-panel { position: absolute; bottom: 20px; left: 50%; transform: translateX(-50%); background: rgba(16, 24, 39, 0.95); backdrop-filter: blur(10px); border: 1px solid rgba(255,255,255,0.1); border-radius: 20px; padding: 20px; z-index: 1000; width: 90%; max-width: 600px; box-shadow: 0 8px 32px rgba(0,0,0,0.3); }
+    .time-controls { display: flex; align-items: center; justify-content: space-between; gap: 15px; margin-bottom: 15px; }
+    .year-control, .month-control { flex: 1; }
+    .control-label { display: block; font-size: 12px; color: var(--muted); margin-bottom: 5px; text-align: center; }
+    .control-value { display: block; font-size: 16px; font-weight: bold; text-align: center; color: white; margin-top: 5px; }
+    input[type="range"] { width: 100%; height: 6px; border-radius: 3px; background: #374151; outline: none; -webkit-appearance: none; }
+    input[type="range"]::-webkit-slider-thumb { -webkit-appearance: none; width: 20px; height: 20px; border-radius: 50%; background: var(--accent); cursor: pointer; border: 2px solid white; box-shadow: 0 2px 6px rgba(0,0,0,0.3); }
+    .play-controls { display: flex; justify-content: center; gap: 10px; margin-top: 15px; }
+    .play-btn { background: var(--accent); border: none; border-radius: 50%; width: 50px; height: 50px; color: white; font-size: 18px; cursor: pointer; display: flex; align-items: center; justify-content: center; transition: all 0.3s ease; box-shadow: 0 4px 12px rgba(245, 158, 11, 0.3); }
+    .play-btn:hover { transform: scale(1.1); background: #f97316; }
+    .play-btn:active { transform: scale(0.95); }
+
+    /* Leyenda */
+    #legend { position: absolute; right: 20px; top: 20px; z-index: 500; background: rgba(16, 24, 39, 0.95); border: 1px solid rgba(255,255,255,0.1); border-radius: 15px; padding: 15px; backdrop-filter: blur(10px); box-shadow: 0 8px 32px rgba(0,0,0,0.3); }
+    #legend h4 { margin: 0 0 12px 0; font-size: 14px; color: white; text-align: center; }
+    .legend-row { display: flex; align-items: center; gap: 10px; margin: 8px 0; font-size: 12px; }
+    .legend-color { width: 20px; height: 8px; border-radius: 2px; flex-shrink: 0; }
+    .ndvi-low { background: linear-gradient(90deg, var(--ndvi-low), #ef4444); }
+    .ndvi-mid { background: linear-gradient(90deg, var(--ndvi-mid), #f59e0b); }
+    .ndvi-high { background: linear-gradient(90deg, var(--ndvi-high), #22c55e); }
+
+    /* Info de ubicación */
+    .location-info { position: absolute; left: 20px; top: 20px; z-index: 500; background: rgba(16, 24, 39, 0.95); border: 1px solid rgba(255,255,255,0.1); border-radius: 15px; padding: 15px; backdrop-filter: blur(10px); max-width: 250px; }
+    .location-title { font-size: 14px; font-weight: bold; margin-bottom: 5px; color: white; }
+    .location-detail { font-size: 12px; color: var(--muted); margin: 2px 0; }
+    .highlight { color: var(--accent); font-weight: bold; }
+
+    /* Estado del radar */
+    .radar-status { position: absolute; left: 50%; top: 20px; transform: translateX(-50%); background: rgba(16, 24, 39, 0.95); border: 1px solid rgba(255,255,255,0.1); border-radius: 15px; padding: 10px 20px; backdrop-filter: blur(10px); z-index: 500; text-align: center; }
+    .radar-title { font-size: 16px; font-weight: bold; color: white; margin-bottom: 2px; }
+    .radar-subtitle { font-size: 12px; color: var(--muted); }
+
+    /* Pulso borde */
+    @keyframes pulse { 0% { opacity: 0.6; } 50% { opacity: 1; } 100% { opacity: 0.6; } }
+    .pulse-effect { animation: pulse 2s infinite; }
+  </style>
+
+  <!-- ========================= JS LIBRARIES ========================= -->
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+</head>
+<body>
+  <!-- ========================= MAP SECTION ========================= -->
+  <div id="map"></div>
+
+  <!-- Radar Status -->
+  <div class="radar-status">
+    <div class="radar-title">🌺 RADAR SUPER BLOOM</div>
+    <div class="radar-subtitle">Monitoreo NDVI en tiempo real</div>
+  </div>
+
+  <!-- Location Info -->
+  <div class="location-info">
+    <div class="location-title">📍 California Central</div>
+    <div class="location-detail">Estado: <span class="highlight" id="bloomStatus">Monitoreando</span></div>
+    <div class="location-detail">Floración: <span class="highlight" id="bloomIntensity">Media</span></div>
+    <div class="location-detail" id="currentDate">Fecha: Cargando...</div>
+  </div>
+
+  <!-- Legend -->
+  <div id="legend">
+    <h4>🌿 ESCALA NDVI</h4>
+    <div class="legend-row"><div class="legend-color ndvi-low"></div><span>Baja (0.0 - 0.2)</span></div>
+    <div class="legend-row"><div class="legend-color ndvi-mid"></div><span>Media (0.2 - 0.5)</span></div>
+    <div class="legend-row"><div class="legend-color ndvi-high"></div><span>Alta (0.5 - 1.0)</span></div>
+    <div class="legend-row" style="margin-top: 10px; padding-top: 10px; border-top: 1px solid #374151;">
+      <div style="width: 12px; height: 12px; border-radius: 50%; background: #f59e0b; border: 2px solid rgba(245,158,11,0.3);"></div>
+      <span>Super Bloom</span>
+    </div>
+  </div>
+
+  <!-- Controls Panel -->
+  <div class="controls-panel">
+    <div class="time-controls">
+      <div class="year-control">
+        <label class="control-label">AÑO</label>
+        <input type="range" id="yearSlider" min="2015" max="2025" value="2019" step="1">
+        <span class="control-value" id="yearLabel">2019</span>
+      </div>
+      <div class="month-control">
+        <label class="control-label">MES</label>
+        <input type="range" id="monthSlider" min="1" max="12" value="3" step="1">
+        <span class="control-value" id="monthLabel">Marzo</span>
+      </div>
+    </div>
+    <div class="play-controls">
+      <button class="play-btn" id="playBtn" title="Reproducir animación">▶️</button>
+      <button class="play-btn" id="stopBtn" title="Detener animación" style="background:#ef4444;">⏹️</button>
+    </div>
+  </div>
+
+  <!-- ========================= JAVASCRIPT ========================= -->
+  <script>
+    'use strict';
+
+    // ======== Configuración ========
+    const MONTHS = ["Enero","Febrero","Marzo","Abril","Mayo","Junio","Julio","Agosto","Septiembre","Octubre","Noviembre","Diciembre"];
+    let animationInterval = null; let isPlaying = false;
+
+    // ======== Mapa ========
+    const map = L.map('map', { zoomControl: false, attributionControl: false }).setView([36.7783, -119.4179], 6);
+    L.tileLayer('https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png', { attribution: '© OpenStreetMap' }).addTo(map);
+
+    // Marco de California con estilo radar
+    const californiaBounds = [[32.5343, -124.4096],[42.0095, -114.1312]];
+    L.rectangle(californiaBounds, { color: "#3b82f6", weight: 3, fillOpacity: 0.02, dashArray: '10, 10', className: 'pulse-effect' }).addTo(map);
+
+    // ======== Capas NDVI simuladas (visual) ========
+    let currentNdviLayer = null;
+    function createNdviLayer(year, month){
+      const baseIntensity = getSeasonalIntensity(month);
+      const variation = (Math.sin((month - 1) * 0.5) * 0.3) + 0.5;
+      const intensity = Math.max(0.1, Math.min(0.9, baseIntensity * variation));
+
+      const layers = []; const gridSize = 3;
+      for (let i=0;i<gridSize;i++){
+        for (let j=0;j<gridSize;j++){
+          const latStart = 32.5343 + (i * (42.0095 - 32.5343) / gridSize);
+          const latEnd   = 32.5343 + ((i + 1) * (42.0095 - 32.5343) / gridSize);
+          const lngStart = -124.4096 + (j * (-114.1312 + 124.4096) / gridSize);
+          const lngEnd   = -124.4096 + ((j + 1) * (-114.1312 + 124.4096) / gridSize);
+
+          const localVariation = 0.8 + (Math.random()*0.4);
+          const localIntensity = Math.max(0.1, Math.min(0.9, intensity * localVariation));
+          const localColor = localIntensity < 0.3 ? '#dc2626' : (localIntensity < 0.6 ? '#f59e0b' : '#16a34a');
+
+          layers.push(L.rectangle([[latStart,lngStart],[latEnd,lngEnd]],{color:'transparent', fillColor:localColor, fillOpacity:localIntensity*0.6, weight:0, interactive:false}));
+        }
+      }
+      return layers;
+    }
+
+    function getSeasonalIntensity(month){
+      const seasonalPattern = {1:0.3,2:0.4,3:0.7,4:0.9,5:0.8,6:0.6,7:0.4,8:0.3,9:0.4,10:0.5,11:0.4,12:0.3};
+      return seasonalPattern[month] || 0.5;
+    }
+
+    function updateNdviDisplay(year, month){
+      if (currentNdviLayer) currentNdviLayer.forEach(l=>map.removeLayer(l));
+      currentNdviLayer = createNdviLayer(year, month);
+      currentNdviLayer.forEach(l=>l.addTo(map));
+      updateStatusInfo(year, month);
+    }
+
+    function updateStatusInfo(year, month){
+      const intensity = getSeasonalIntensity(month);
+      const currentDate = `${MONTHS[month-1]} ${year}`;
+      document.getElementById('currentDate').textContent = `Fecha: ${currentDate}`;
+
+      let bloomStatus, bloomIntensity;
+      if (intensity >= 0.7){ bloomStatus='🌺 SUPER BLOOM ACTIVO'; bloomIntensity='Alta'; }
+      else if (intensity >= 0.5){ bloomStatus='🌿 Floración Moderada'; bloomIntensity='Media'; }
+      else { bloomStatus='🍂 Temporada Baja'; bloomIntensity='Baja'; }
+      document.getElementById('bloomStatus').textContent = bloomStatus;
+      document.getElementById('bloomIntensity').textContent = bloomIntensity;
+    }
+
+    // ======== Superblooms (históricos) ========
+    const SUPERBLOOMS = [
+      { year: 2017, name: "Carrizo Plain (Temblor Range)", coords: [35.25, -119.85], months: [3,4] },
+      { year: 2017, name: "Anza-Borrego Desert SP", coords: [33.255, -116.4], months: [3,4] },
+      { year: 2019, name: "Antelope Valley Poppy Reserve", coords: [34.725, -118.412], months: [3,4] },
+      { year: 2019, name: "Walker Canyon (Lake Elsinore)", coords: [33.691, -117.385], months: [3,4] },
+      { year: 2019, name: "Carrizo Plain", coords: [35.25, -119.85], months: [3,4] },
+      { year: 2023, name: "Carrizo Plain", coords: [35.25, -119.85], months: [3,4,5] },
+      { year: 2023, name: "Antelope Valley Poppy Reserve", coords: [34.725, -118.412], months: [3,4] },
+      { year: 2023, name: "Death Valley (Badwater Basin)", coords: [36.24, -116.82], months: [2,3] }
+    ];
+    const superbloomLayer = L.layerGroup().addTo(map);
+
+    function updateSuperbloomMarkers(year, month){
+      superbloomLayer.clearLayers();
+      const matches = SUPERBLOOMS.filter(e => e.year === year && (e.months||[]).includes(month));
+      matches.forEach(e => {
+        L.circleMarker(e.coords, { radius: 8, color:'#f59e0b', weight:2, fillColor:'#f59e0b', fillOpacity:0.6 })
+          .bindPopup(`🌺 <b>${e.name}</b><br>Año: <b>${e.year}</b><br>Mes: <b>${MONTHS[month-1]}</b>`)
+          .addTo(superbloomLayer);
+      });
+    }
+
+    // ======== Controles ========
+    function updateDisplay(){
+      const year = parseInt(document.getElementById('yearSlider').value);
+      const month = parseInt(document.getElementById('monthSlider').value);
+      document.getElementById('yearLabel').textContent = year;
+      document.getElementById('monthLabel').textContent = MONTHS[month-1];
+      updateNdviDisplay(year, month);
+      updateSuperbloomMarkers(year, month);
+    }
+
+    // ======== Animación ========
+    function playAnimation(){
+      if (isPlaying) return;
+      isPlaying = true;
+      let year = parseInt(document.getElementById('yearSlider').value);
+      let month = parseInt(document.getElementById('monthSlider').value);
+      animationInterval = setInterval(() => {
+        month++;
+        if (month > 12){ month = 1; year++; if (year > 2025) year = 2015; }
+        document.getElementById('yearSlider').value = year;
+        document.getElementById('monthSlider').value = month;
+        updateDisplay();
+      }, 800);
+    }
+
+    function stopAnimation(){
+      isPlaying = false;
+      if (animationInterval){ clearInterval(animationInterval); animationInterval = null; }
+    }
+
+    // ======== Listeners ========
+    document.getElementById('yearSlider').addEventListener('input', updateDisplay);
+    document.getElementById('monthSlider').addEventListener('input', updateDisplay);
+    document.getElementById('playBtn').addEventListener('click', playAnimation);
+    document.getElementById('stopBtn').addEventListener('click', stopAnimation);
+
+    // ======== Init ========
+    function init(){
+      updateDisplay();
+      console.log('🚀 Radar Super Bloom iniciado');
+    }
+    window.addEventListener('load', init);
+
+  </script>
+</body>
+</html>
